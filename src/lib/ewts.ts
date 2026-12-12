@@ -192,7 +192,7 @@ const PREFIXES: Record<string, Record<string, true>> = {
 const SUFFIXES = flags(["'", "g", "ng", "d", "n", "b", "m", "r", "l", "s", "N", "T", "-n", "-t"]);
 
 // SUFF2: second suffix combinations
-const SUFF2 = {
+const SUFF2: Record<string, Record<string, true>> = {
   "s": flags(["g", "ng", "b", "m"]),
   "d": flags(["n", "r", "l"]),
 };

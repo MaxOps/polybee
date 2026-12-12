@@ -81,6 +81,7 @@ import type {
   LanguageGroupId,
   OrderedFootnote,
   PdfPageSize,
+  ReadSubView,
   SheetFont,
   StyleMatchMode,
   StyleSignature,
@@ -363,6 +364,7 @@ export default function App() {
   const [sheetFont, setSheetFont] = useState<SheetFont>(initial.sheetFont);
   const [isDark, setIsDark] = useState(initial.isDark);
   const [viewMode, setViewMode] = useState<ViewMode>('write');
+  const [readSubView, setReadSubView] = useState<ReadSubView>('document');
   const [importOpen, setImportOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [pdfPageSize, setPdfPageSize] = useState<PdfPageSize>('a4');
@@ -505,7 +507,16 @@ export default function App() {
   }, [isDark]);
 
   const isReadMode = viewMode === 'read';
-  const isDocumentView = isReadMode || viewMode === 'write';
+  const isDocumentView =
+    viewMode === 'write' || (isReadMode && readSubView === 'document');
+
+  useEffect(() => {
+    if (!isDocumentView) {
+      setMultiSelection(null);
+      setHoveredFootnote(null);
+      setContextMenu(null);
+    }
+  }, [isDocumentView]);
 
   useEffect(() => {
     document.body.classList.toggle('bg-white', isReadMode);
@@ -847,7 +858,7 @@ export default function App() {
     (group: LanguageGroupId, label: string, detail: string) => {
       const root = editorRef.current;
       if (!root) return;
-      if (!isDocumentView) setViewMode('write');
+      if (!isDocumentView) setReadSubView('document');
       const spans = findMatchesByLanguageGroup(root, group);
       if (spans.length === 0) return;
       window.getSelection()?.removeAllRanges();
@@ -882,7 +893,7 @@ export default function App() {
     (sig: StyleSignature, label: string) => {
       const root = editorRef.current;
       if (!root) return;
-      if (!isDocumentView) setViewMode('write');
+      if (!isDocumentView) setReadSubView('document');
       const spans = findMatchesByStyle(root, sig, 'exact');
       if (spans.length === 0) return;
       window.getSelection()?.removeAllRanges();
@@ -1558,7 +1569,7 @@ export default function App() {
     const prevTitle = title;
     const prevHtml = htmlSnapshot;
     const prevFns = { ...footnotesRef.current };
-    if (!isDocumentView) setViewMode('write');
+    if (!isDocumentView) setReadSubView('document');
     setSelectedVersionId(null);
     setTitle(SAMPLE_TITLE);
     applyHtmlProgrammatically(
@@ -1848,7 +1859,7 @@ export default function App() {
           baseTitle
         );
       }
-      if (!isDocumentView) setViewMode('write');
+      if (!isDocumentView) setReadSubView('document');
       showToast(`Imported ${file.name}`);
     },
     [isDocumentView, applyHtmlProgrammatically, showToast]
@@ -1935,7 +1946,7 @@ export default function App() {
 
   const handlePrintPdf = useCallback(() => {
     if (!isDocumentView) {
-      setViewMode('write');
+      setReadSubView('document');
       window.setTimeout(() => window.print(), 180);
     } else {
       window.print();
@@ -1996,7 +2007,7 @@ export default function App() {
       setSelectedVersionId(versionId);
       setMultiSelection(null);
       setHoveredFootnote(null);
-      if (!isDocumentView) setViewMode('write');
+      if (!isDocumentView) setReadSubView('document');
     },
     [isDocumentView]
   );
@@ -2094,7 +2105,11 @@ export default function App() {
           {/* Zone 1: Single text element wordmark */}
           <button
             type="button"
-            onClick={() => setViewMode('read')}
+            onClick={() => {
+              setSelectedVersionId(null);
+              setViewMode('read');
+              setReadSubView('document');
+            }}
             className="text-[17px] font-bold tracking-[-0.03em] text-zinc-900 whitespace-nowrap shrink-0 dark:text-zinc-100"
           >
             polybee
@@ -2109,8 +2124,6 @@ export default function App() {
               [
                 { id: 'read', label: 'Read' },
                 { id: 'write', label: 'Write' },
-                { id: 'markdown', label: 'Markdown' },
-                { id: 'html', label: 'HTML' },
               ] as const
             ).map((item) => {
               const active = viewMode === item.id;
@@ -2262,7 +2275,7 @@ export default function App() {
 
       {/* Main Workspace */}
       <main className="mx-auto max-w-[1380px] px-4 pb-28 pt-7 sm:px-6 sm:pt-9">
-        {isDocumentView && selectedVersion && historyOpen ? (
+        {selectedVersion && historyOpen ? (
           <div className="xl:grid xl:grid-cols-[216px_minmax(0,820px)_216px] xl:justify-center xl:gap-10">
             <div aria-hidden="true" className="hidden xl:block" />
             <VersionDiffView
@@ -2280,11 +2293,51 @@ export default function App() {
             />
             <div aria-hidden="true" className="hidden xl:block" />
           </div>
-        ) : isDocumentView ? (
+        ) : (
           <div className="xl:grid xl:grid-cols-[216px_minmax(0,820px)_216px] xl:justify-center xl:gap-10">
-            <ScrollSpy title={title} headings={scrollSpyHeadings} readSurface={isReadMode} />
+            {isDocumentView ? (
+              <ScrollSpy title={title} headings={scrollSpyHeadings} readSurface={isReadMode} />
+            ) : (
+              <div aria-hidden="true" className="hidden xl:block" />
+            )}
 
             <div className="min-w-0">
+              {isReadMode && (
+                <div className="no-print mx-auto mb-5 flex max-w-[840px] items-center justify-center gap-3">
+                  <div
+                    role="tablist"
+                    aria-label="Read view format"
+                    className="inline-flex items-center rounded-lg border border-zinc-200/80 bg-zinc-100/80 p-0.5 dark:border-zinc-800 dark:bg-zinc-900"
+                  >
+                    {(
+                      [
+                        { id: 'document', label: 'Document' },
+                        { id: 'markdown', label: 'Markdown' },
+                        { id: 'html', label: 'HTML' },
+                      ] as const
+                    ).map((sub) => {
+                      const active = readSubView === sub.id;
+                      return (
+                        <button
+                          key={sub.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={active}
+                          onClick={() => setReadSubView(sub.id)}
+                          className={`rounded-md px-3 py-1 text-xs font-medium whitespace-nowrap transition-colors ${
+                            active
+                              ? 'bg-white text-zinc-900 shadow-xs dark:bg-zinc-800 dark:text-zinc-100'
+                              : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100'
+                          }`}
+                        >
+                          {sub.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               {!isReadMode && (
                 <EditorToolbar
                   canUndo={historyMeta.canUndo}
@@ -2306,6 +2359,9 @@ export default function App() {
                   onClearDoc={handleClearDoc}
                 />
               )}
+
+              {isDocumentView ? (
+                <>
 
               {/* Document Sheet (bordered card in Write mode, seamless borderless white canvas in Read mode) */}
               <article
@@ -2546,35 +2602,37 @@ export default function App() {
                 Select text and right-click to match by style or encoding
               </p>
             </div>
+                </>
+              ) : readSubView === 'markdown' ? (
+                <SourcePreview
+                  format="markdown"
+                  content={markdownOutput}
+                  filename={`${filenameBase}.md`}
+                  htmlMode={htmlPreviewMode}
+                  includeTitleInMd={includeTitleInMd}
+                  onHtmlModeChange={setHtmlPreviewMode}
+                  onIncludeTitleInMdChange={setIncludeTitleInMd}
+                  onCopy={() => void handleCopyMarkdown()}
+                  onDownload={handleDownloadMarkdown}
+                />
+              ) : (
+                <SourcePreview
+                  format="html"
+                  content={htmlOutput}
+                  filename={`${filenameBase}.html`}
+                  htmlMode={htmlPreviewMode}
+                  includeTitleInMd={includeTitleInMd}
+                  onHtmlModeChange={setHtmlPreviewMode}
+                  onIncludeTitleInMdChange={setIncludeTitleInMd}
+                  onCopy={() => void handleCopyHtml(htmlPreviewMode)}
+                  onDownload={() => handleDownloadHtml(htmlPreviewMode)}
+                />
+              )}
             </div>
 
             {/* Balanced right gutter so the writing sheet stays centered on wide desktops */}
             <div aria-hidden="true" className="hidden xl:block" />
           </div>
-        ) : viewMode === 'markdown' ? (
-          <SourcePreview
-            format="markdown"
-            content={markdownOutput}
-            filename={`${filenameBase}.md`}
-            htmlMode={htmlPreviewMode}
-            includeTitleInMd={includeTitleInMd}
-            onHtmlModeChange={setHtmlPreviewMode}
-            onIncludeTitleInMdChange={setIncludeTitleInMd}
-            onCopy={() => void handleCopyMarkdown()}
-            onDownload={handleDownloadMarkdown}
-          />
-        ) : (
-          <SourcePreview
-            format="html"
-            content={htmlOutput}
-            filename={`${filenameBase}.html`}
-            htmlMode={htmlPreviewMode}
-            includeTitleInMd={includeTitleInMd}
-            onHtmlModeChange={setHtmlPreviewMode}
-            onIncludeTitleInMdChange={setIncludeTitleInMd}
-            onCopy={() => void handleCopyHtml(htmlPreviewMode)}
-            onDownload={() => handleDownloadHtml(htmlPreviewMode)}
-          />
         )}
       </main>
 

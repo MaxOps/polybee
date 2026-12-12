@@ -1,6 +1,8 @@
 export type SheetFont = 'serif' | 'sans' | 'mono';
 
-export type ViewMode = 'read' | 'write' | 'markdown' | 'html';
+export type ViewMode = 'read' | 'write';
+
+export type ReadSubView = 'document' | 'markdown' | 'html';
 
 export type ExportFormat = 'markdown' | 'html' | 'pdf';
 
