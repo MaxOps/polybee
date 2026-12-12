@@ -2118,7 +2118,7 @@ export default function App() {
           {/* Zone 2: Clean single-line text navigation links */}
           <nav
             aria-label="Workspace views"
-            className="flex items-center gap-6 text-[13.5px] font-medium"
+            className="absolute left-1/2 flex -translate-x-1/2 items-center gap-6 text-[13.5px] font-medium"
           >
             {(
               [
