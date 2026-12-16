@@ -47,6 +47,7 @@ import {
   PREVIOUS_SAMPLE_MARKER,
   PREVIOUS_SAMPLE_V2_MARKER,
   PREVIOUS_SAMPLE_V3_MARKER,
+  PREVIOUS_SAMPLE_V4_MARKER,
   SAMPLE_FOOTNOTES,
   SAMPLE_HTML,
   SAMPLE_TITLE,
@@ -185,7 +186,14 @@ function loadInitialDraft(): InitialDraftState {
           parsed.html.includes('data-fn-id="fn-gfm"') &&
           !parsed.html.includes('lang="bo"') &&
           Object.keys(storedFootnotes).length === 5;
-        const upgradeSample = isUntouchedV1 || isUntouchedV2 || isUntouchedV3;
+        const isUntouchedV4 =
+          parsed.title === SAMPLE_TITLE &&
+          parsed.html.includes(PREVIOUS_SAMPLE_V4_MARKER) &&
+          parsed.html.includes('lang="bo"') &&
+          !parsed.html.includes('<img') &&
+          Object.keys(storedFootnotes).length === 6;
+        const upgradeSample =
+          isUntouchedV1 || isUntouchedV2 || isUntouchedV3 || isUntouchedV4;
         const resolvedTitle = typeof parsed.title === 'string' ? parsed.title : '';
         const resolvedHtml = upgradeSample ? SAMPLE_HTML : sanitizeRichHtml(parsed.html);
         const resolvedFootnotes = upgradeSample ? { ...SAMPLE_FOOTNOTES } : storedFootnotes;

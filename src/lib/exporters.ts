@@ -99,6 +99,23 @@ function createTurndown(): TurndownService {
     },
   });
 
+  // Figures & captions
+  td.addRule('figure', {
+    filter: 'figure',
+    replacement: (content) => {
+      const trimmed = content.trim();
+      return trimmed ? `\n\n${trimmed}\n\n` : '';
+    },
+  });
+
+  td.addRule('figcaption', {
+    filter: 'figcaption',
+    replacement: (content) => {
+      const trimmed = content.replace(/\s+/g, ' ').trim();
+      return trimmed ? `\n\n*${trimmed}*` : '';
+    },
+  });
+
   return td;
 }
 
@@ -354,6 +371,9 @@ export function exportToHtmlDocument(
       table { width: 100%; border-collapse: collapse; margin: 1.25rem 0; }
       th, td { border: 1px solid #e4e4e7; padding: 0.5rem 0.75rem; text-align: left; }
       th { background: #fafafa; font-weight: 600; }
+      figure { margin: 1.5rem 0; }
+      img { display: block; width: 100%; max-width: 100%; height: auto; border-radius: 10px; border: 1px solid #e4e4e7; }
+      figcaption { margin-top: 0.5rem; font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-size: 0.82rem; line-height: 1.5; color: #71717a; }
       sup.fn-ref { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 0.7em; line-height: 1; margin-left: 1px; }
       sup.fn-ref a { color: #52525b; text-decoration: none; }
       sup.fn-ref a:hover { color: #2563eb; text-decoration: underline; }
@@ -503,6 +523,9 @@ export async function exportToPdf(
     .pdf-body table { width: 100%; border-collapse: collapse; margin: 16px 0; }
     .pdf-body th, .pdf-body td { border: 1px solid #e4e4e7; padding: 7px 10px; text-align: left; }
     .pdf-body th { background-color: #fafafa; font-weight: 600; }
+    .pdf-body figure { margin: 18px 0; }
+    .pdf-body img { display: block; width: 100%; max-width: 100%; height: auto; border-radius: 8px; border: 1px solid #e4e4e7; }
+    .pdf-body figcaption { margin-top: 6px; font-family: "Inter", system-ui, sans-serif; font-size: 12px; line-height: 1.5; color: #71717a; }
     .pdf-body sup.recto-fn-ref {
       font-family: "JetBrains Mono", ui-monospace, monospace;
       font-size: 0.68em;
@@ -599,6 +622,18 @@ export async function exportToPdf(
   document.body.appendChild(host);
 
   try {
+    const imgs = Array.from(host.querySelectorAll('img'));
+    await Promise.all(
+      imgs.map((img) =>
+        img.complete
+          ? Promise.resolve()
+          : new Promise<void>((resolve) => {
+              img.addEventListener('load', () => resolve(), { once: true });
+              img.addEventListener('error', () => resolve(), { once: true });
+            })
+      )
+    );
+
     const scale = 2;
     const canvas = await html2canvas(host, {
       scale,

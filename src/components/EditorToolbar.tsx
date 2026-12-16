@@ -1,5 +1,7 @@
 import {
   Bold,
+  Check,
+  ChevronDown,
   ClipboardPaste,
   Code,
   Eraser,
@@ -13,6 +15,7 @@ import {
   Strikethrough,
   Superscript,
   Trash2,
+  Type,
   Underline,
   Undo2,
 } from 'lucide-react';
@@ -36,6 +39,12 @@ const HIGHLIGHT_COLORS = [
   { label: 'Light sky', value: '#bae6fd', swatch: '#bae6fd' },
   { label: 'Blush', value: '#fecdd3', swatch: '#fecdd3' },
   { label: 'Stone', value: '#e4e4e7', swatch: '#e4e4e7' },
+];
+
+const SHEET_FONTS: { id: SheetFont; label: string; previewClass: string }[] = [
+  { id: 'serif', label: 'Serif', previewClass: 'font-serif' },
+  { id: 'sans', label: 'Sans', previewClass: 'font-sans' },
+  { id: 'mono', label: 'Mono', previewClass: 'font-mono' },
 ];
 
 export interface ActiveMarks {
@@ -86,7 +95,7 @@ export function EditorToolbar({
   onPasteClick,
   onClearDoc,
 }: EditorToolbarProps) {
-  const [openMenu, setOpenMenu] = useState<'color' | 'highlight' | null>(null);
+  const [openMenu, setOpenMenu] = useState<'color' | 'highlight' | 'font' | null>(null);
   const [popoverCoords, setPopoverCoords] = useState<{ left: number; top: number }>({
     left: 0,
     top: 0,
@@ -96,7 +105,7 @@ export function EditorToolbar({
   const popoverRef = useRef<HTMLDivElement>(null);
 
   const togglePopover = (
-    kind: 'color' | 'highlight',
+    kind: 'color' | 'highlight' | 'font',
     buttonEl: HTMLButtonElement
   ) => {
     if (openMenu === kind) {
@@ -104,11 +113,15 @@ export function EditorToolbar({
       return;
     }
     const rect = buttonEl.getBoundingClientRect();
-    const menuWidth = 172;
-    const menuHeight = 38;
+    const menuWidth = kind === 'font' ? 148 : 172;
+    const menuHeight = kind === 'font' ? 116 : 38;
+    const desiredLeft =
+      kind === 'font'
+        ? rect.right - menuWidth
+        : rect.left + rect.width / 2 - menuWidth / 2;
     const left = Math.max(
       12,
-      Math.min(rect.left + rect.width / 2 - menuWidth / 2, window.innerWidth - menuWidth - 12)
+      Math.min(desiredLeft, window.innerWidth - menuWidth - 12)
     );
     const fitsBelow = rect.bottom + 8 + menuHeight <= window.innerHeight - 12;
     const top = fitsBelow ? rect.bottom + 8 : Math.max(12, rect.top - menuHeight - 8);
@@ -389,28 +402,29 @@ export function EditorToolbar({
         </button>
       </div>
 
-      {/* Right utilities: Typeface switcher, Paste, Clear */}
-      <div className="flex items-center gap-1.5 shrink-0">
-        <div
-          role="group"
-          aria-label="Document typeface"
-          className="hidden sm:flex items-center rounded-lg bg-zinc-100 p-0.5 dark:bg-zinc-800/80"
+      {/* Right utilities: Typeface dropdown, Paste, Clear */}
+      <div className="flex items-center gap-1 shrink-0">
+        <button
+          type="button"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={(e) => togglePopover('font', e.currentTarget)}
+          title={`Font style (${SHEET_FONTS.find((f) => f.id === sheetFont)?.label ?? sheetFont})`}
+          aria-label="Font style"
+          aria-haspopup="menu"
+          aria-expanded={openMenu === 'font'}
+          className={`flex h-8 shrink-0 items-center gap-1 rounded-md px-2 transition-colors ${
+            openMenu === 'font'
+              ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300'
+              : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
+          }`}
         >
-          {(['serif', 'sans', 'mono'] as SheetFont[]).map((f) => (
-            <button
-              key={f}
-              type="button"
-              onClick={() => onSheetFontChange(f)}
-              className={`rounded-md px-2 py-1 text-[11px] font-medium capitalize whitespace-nowrap shrink-0 transition-colors ${
-                sheetFont === f
-                  ? 'bg-white text-zinc-900 shadow-xs dark:bg-zinc-700 dark:text-zinc-100'
-                  : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100'
-              }`}
-            >
-              {f}
-            </button>
-          ))}
-        </div>
+          <Type className="h-3.5 w-3.5" />
+          <ChevronDown
+            className={`h-3 w-3 opacity-70 transition-transform duration-150 ${
+              openMenu === 'font' ? 'rotate-180' : ''
+            }`}
+          />
+        </button>
 
         <button
           type="button"
@@ -437,50 +451,87 @@ export function EditorToolbar({
 
       {openMenu &&
         createPortal(
-          <div
-            ref={popoverRef}
-            role="dialog"
-            aria-label={openMenu === 'color' ? 'Text color' : 'Highlight color'}
-            onMouseDown={(e) => e.preventDefault()}
-            style={{ left: popoverCoords.left, top: popoverCoords.top }}
-            className="no-print recto-pop fixed z-50 flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white p-2 shadow-[0_12px_32px_-10px_rgba(0,0,0,0.2)] dark:border-zinc-700 dark:bg-zinc-900 dark:shadow-[0_14px_36px_-10px_rgba(0,0,0,0.7)]"
-          >
-            {openMenu === 'color'
-              ? TEXT_COLORS.map((c) => (
+          openMenu === 'font' ? (
+            <div
+              ref={popoverRef}
+              role="menu"
+              aria-label="Font style"
+              onMouseDown={(e) => e.preventDefault()}
+              style={{ left: popoverCoords.left, top: popoverCoords.top }}
+              className="no-print recto-pop fixed z-50 w-[148px] rounded-xl border border-zinc-200 bg-white p-1 shadow-[0_12px_32px_-10px_rgba(0,0,0,0.2)] dark:border-zinc-700 dark:bg-zinc-900 dark:shadow-[0_14px_36px_-10px_rgba(0,0,0,0.7)]"
+            >
+              {SHEET_FONTS.map((f) => {
+                const active = sheetFont === f.id;
+                return (
                   <button
-                    key={c.label}
+                    key={f.id}
                     type="button"
-                    title={c.label}
-                    aria-label={c.label}
+                    role="menuitemradio"
+                    aria-checked={active}
                     onClick={() => {
-                      onApplyColor(c.value);
+                      onSheetFontChange(f.id);
                       setOpenMenu(null);
                     }}
-                    className="h-5 w-5 rounded-full border border-zinc-300 transition-transform hover:scale-110 dark:border-zinc-600"
-                    style={{ backgroundColor: c.swatch }}
-                  />
-                ))
-              : HIGHLIGHT_COLORS.map((c) => (
-                  <button
-                    key={c.label}
-                    type="button"
-                    title={c.label}
-                    aria-label={c.label}
-                    onClick={() => {
-                      onApplyHighlight(c.value);
-                      setOpenMenu(null);
-                    }}
-                    className="relative h-5 w-5 rounded-full border border-zinc-300 transition-transform hover:scale-110 dark:border-zinc-600"
-                    style={{ backgroundColor: c.swatch }}
+                    className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors ${
+                      active
+                        ? 'bg-zinc-100 font-medium text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100'
+                        : 'text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800/70 dark:hover:text-zinc-100'
+                    }`}
                   >
-                    {!c.value && (
-                      <span className="absolute inset-0 flex items-center justify-center text-[10px] font-bold text-zinc-500">
-                        /
-                      </span>
+                    <span className={f.previewClass}>{f.label}</span>
+                    {active && (
+                      <Check className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
                     )}
                   </button>
-                ))}
-          </div>,
+                );
+              })}
+            </div>
+          ) : (
+            <div
+              ref={popoverRef}
+              role="dialog"
+              aria-label={openMenu === 'color' ? 'Text color' : 'Highlight color'}
+              onMouseDown={(e) => e.preventDefault()}
+              style={{ left: popoverCoords.left, top: popoverCoords.top }}
+              className="no-print recto-pop fixed z-50 flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white p-2 shadow-[0_12px_32px_-10px_rgba(0,0,0,0.2)] dark:border-zinc-700 dark:bg-zinc-900 dark:shadow-[0_14px_36px_-10px_rgba(0,0,0,0.7)]"
+            >
+              {openMenu === 'color'
+                ? TEXT_COLORS.map((c) => (
+                    <button
+                      key={c.label}
+                      type="button"
+                      title={c.label}
+                      aria-label={c.label}
+                      onClick={() => {
+                        onApplyColor(c.value);
+                        setOpenMenu(null);
+                      }}
+                      className="h-5 w-5 rounded-full border border-zinc-300 transition-transform hover:scale-110 dark:border-zinc-600"
+                      style={{ backgroundColor: c.swatch }}
+                    />
+                  ))
+                : HIGHLIGHT_COLORS.map((c) => (
+                    <button
+                      key={c.label}
+                      type="button"
+                      title={c.label}
+                      aria-label={c.label}
+                      onClick={() => {
+                        onApplyHighlight(c.value);
+                        setOpenMenu(null);
+                      }}
+                      className="relative h-5 w-5 rounded-full border border-zinc-300 transition-transform hover:scale-110 dark:border-zinc-600"
+                      style={{ backgroundColor: c.swatch }}
+                    >
+                      {!c.value && (
+                        <span className="absolute inset-0 flex items-center justify-center text-[10px] font-bold text-zinc-500">
+                          /
+                        </span>
+                      )}
+                    </button>
+                  ))}
+            </div>
+          ),
           document.body
         )}
     </div>

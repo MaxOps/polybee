@@ -5,6 +5,7 @@ export const SAMPLE_TITLE = 'Notes on Polyglot Typesetting';
 export const PREVIOUS_SAMPLE_MARKER = '01. Mixing Styles Across a Draft';
 export const PREVIOUS_SAMPLE_V2_MARKER = 'Use the left outline rail to jump between sections as you scroll.';
 export const PREVIOUS_SAMPLE_V3_MARKER = '<code>CJK</code>, <code>Arabic</code>, <code>Devanagari</code>, <code>Cyrillic</code>, and <code>Greek</code> glyphs.';
+export const PREVIOUS_SAMPLE_V4_MARKER = 'Working With Language Encodings';
 
 export const SAMPLE_FOOTNOTES: Record<string, FootnoteEntry> = {
   'fn-unicode': {
@@ -45,6 +46,8 @@ export const SAMPLE_FOOTNOTES: Record<string, FootnoteEntry> = {
 };
 
 export const SAMPLE_HTML = `<p>Paste any rich text, article, or multilingual notes directly onto this page. Select any phrase and <strong>right-click</strong> to select every matching passage by <span style="color: #1d4ed8; font-weight: 600;">computed style</span> or by <span style="color: #1d4ed8; font-weight: 600;">language encoding</span>. Hover any inline citation marker<sup class="recto-fn-ref" data-fn-id="fn-unicode" contenteditable="false">[1]</sup> to preview its source, or click it to jump to References.</p>
+
+<figure><img src="/src/assets/images/polyglot_letterpress_stock_1797434908228.jpg" alt="Metal and wood movable letterpress type blocks arranged in a wooden compositor case on a sunlit studio desk" referrerpolicy="no-referrer" /><figcaption>Movable metal and wood type blocks in a compositor case — the physical roots of multi-script spacing and typographic rhythm.</figcaption></figure>
 
 <h2>Mixing Styles Across a Draft</h2>
 

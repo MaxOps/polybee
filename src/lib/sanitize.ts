@@ -40,10 +40,15 @@ const ALLOWED_TAGS = [
   'th',
   'td',
   'font',
+  'figure',
+  'figcaption',
+  'img',
 ];
 
 const ALLOWED_ATTR = [
   'href',
+  'src',
+  'alt',
   'title',
   'style',
   'lang',
@@ -56,6 +61,8 @@ const ALLOWED_ATTR = [
   'data-fn-id',
   'class',
   'contenteditable',
+  'referrerpolicy',
+  'loading',
 ];
 
 const ALLOWED_CSS_PROPS = new Set([
@@ -105,6 +112,21 @@ function ensurePurifyHooks() {
         node.removeAttribute('href');
       } else {
         node.setAttribute('rel', 'noopener noreferrer');
+      }
+    }
+
+    // Enforce safe img src schemes and no-referrer policy
+    if (node.tagName === 'IMG') {
+      const src = (node.getAttribute('src') || '').trim();
+      const safeSrc =
+        src.startsWith('/src/assets/') ||
+        src.startsWith('https://') ||
+        src.startsWith('http://') ||
+        /^data:image\/(png|jpe?g|gif|webp);base64,/i.test(src);
+      if (!safeSrc) {
+        node.removeAttribute('src');
+      } else {
+        node.setAttribute('referrerpolicy', 'no-referrer');
       }
     }
 
