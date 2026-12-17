@@ -23,7 +23,11 @@ import {
 } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { filterLanguages, type LanguageOption } from '../lib/languages';
+import {
+  filterLanguages,
+  isAvailableLanguageName,
+  type LanguageOption,
+} from '../lib/languages';
 import type { SheetFont } from '../types';
 
 const TEXT_COLORS = [
@@ -265,10 +269,15 @@ export function EditorToolbar({
   const [sourceInput, setSourceInput] = useState('');
   const [sourceEdited, setSourceEdited] = useState(false);
   const [targetInput, setTargetInput] = useState('');
-  const [showTranslateAction, setShowTranslateAction] = useState(false);
   const [suggestField, setSuggestField] = useState<'from' | 'to' | null>(null);
   const [suggestIndex, setSuggestIndex] = useState(0);
   const suggestListboxId = useId();
+
+  const isSourceValid =
+    (!sourceEdited && Boolean(sourceInput.trim())) ||
+    isAvailableLanguageName(sourceInput);
+  const isTargetValid = isAvailableLanguageName(targetInput);
+  const canShowTranslateAction = isSourceValid && isTargetValid;
 
   const activeSuggestions = useMemo(() => {
     if (!suggestField) return [];
@@ -278,6 +287,7 @@ export function EditorToolbar({
 
   const toolbarRef = useRef<HTMLDivElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
+  const sourceInputRef = useRef<HTMLInputElement>(null);
   const targetInputRef = useRef<HTMLInputElement>(null);
 
   const runTranslate = (srcRaw: string, tgtRaw: string) => {
@@ -292,6 +302,7 @@ export function EditorToolbar({
   };
 
   const submitTranslate = () => {
+    if (!isSourceValid || !isTargetValid) return;
     runTranslate(sourceInput, targetInput);
   };
 
@@ -320,11 +331,9 @@ export function EditorToolbar({
     setPopoverCoords({ left, top });
 
     if (kind === 'translate') {
-      const hasInitialTarget = Boolean(lastTargetLanguage.trim());
       setSourceEdited(false);
       setSourceInput(detectedSourceLanguage);
       setTargetInput(lastTargetLanguage);
-      setShowTranslateAction(hasInitialTarget);
       setSuggestField(null);
       setSuggestIndex(0);
       onOpenTranslate();
@@ -718,6 +727,7 @@ export function EditorToolbar({
                   label="From"
                   placeholder="Detected language"
                   value={sourceInput}
+                  inputRef={sourceInputRef}
                   isDetecting={isDetectingLanguage && !sourceEdited}
                   suggestions={suggestField === 'from' ? activeSuggestions : []}
                   suggestionsOpen={suggestField === 'from'}
@@ -747,7 +757,7 @@ export function EditorToolbar({
                     setSourceInput(name);
                     setSuggestField(null);
                     setSuggestIndex(0);
-                    if (!targetInput.trim()) {
+                    if (!isTargetValid) {
                       targetInputRef.current?.focus();
                     }
                   }}
@@ -763,12 +773,7 @@ export function EditorToolbar({
                   suggestionsOpen={suggestField === 'to'}
                   activeIndex={suggestIndex}
                   listboxId={suggestListboxId}
-                  onChange={(val) => {
-                    setTargetInput(val);
-                    if (!val.trim()) {
-                      setShowTranslateAction(false);
-                    }
-                  }}
+                  onChange={(val) => setTargetInput(val)}
                   onOpenSuggestions={() => {
                     setSuggestField('to');
                     setSuggestIndex(0);
@@ -788,10 +793,10 @@ export function EditorToolbar({
                     setTargetInput(name);
                     setSuggestField(null);
                     setSuggestIndex(0);
-                    if (sourceInput.trim()) {
+                    if (isSourceValid) {
                       runTranslate(sourceInput, name);
                     } else {
-                      setShowTranslateAction(true);
+                      sourceInputRef.current?.focus();
                     }
                   }}
                   onSubmitReady={submitTranslate}
@@ -821,17 +826,17 @@ export function EditorToolbar({
                                 setSourceInput(lang.name);
                                 setSuggestField(null);
                                 setSuggestIndex(0);
-                                if (!targetInput.trim()) {
+                                if (!isTargetValid) {
                                   targetInputRef.current?.focus();
                                 }
                               } else {
                                 setTargetInput(lang.name);
                                 setSuggestField(null);
                                 setSuggestIndex(0);
-                                if (sourceInput.trim()) {
+                                if (isSourceValid) {
                                   runTranslate(sourceInput, lang.name);
                                 } else {
-                                  setShowTranslateAction(true);
+                                  sourceInputRef.current?.focus();
                                 }
                               }
                             }}
@@ -859,12 +864,10 @@ export function EditorToolbar({
                   </p>
                 )}
 
-                {(showTranslateAction || Boolean(translateError)) &&
-                Boolean(sourceInput.trim()) &&
-                Boolean(targetInput.trim()) ? (
+                {canShowTranslateAction ? (
                   <button
                     type="submit"
-                    disabled={!sourceInput.trim() || !targetInput.trim() || isTranslating}
+                    disabled={isTranslating}
                     className="mt-0.5 flex h-8 w-full items-center justify-center gap-1.5 rounded-lg bg-zinc-900 px-3 text-xs font-medium text-white transition-colors hover:bg-zinc-800 disabled:pointer-events-none disabled:opacity-40 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200"
                   >
                     {isTranslating ? (

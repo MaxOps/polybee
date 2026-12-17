@@ -165,6 +165,12 @@ export function findLanguageOption(name: string): LanguageOption | undefined {
   );
 }
 
+export function isAvailableLanguageName(name: string): boolean {
+  const q = name.trim().toLowerCase();
+  if (!q) return false;
+  return AVAILABLE_LANGUAGES.some((l) => l.name.toLowerCase() === q);
+}
+
 const GOOGLE_CODE_OVERRIDES: Record<string, string> = {
   'zh-hans': 'zh-CN',
   'zh-hant': 'zh-TW',
