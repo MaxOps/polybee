@@ -43,6 +43,7 @@ import {
   syncFootnoteMarkers,
 } from './lib/footnotes';
 import { extractHeadingsFromEditor, type HeadingItem } from './lib/headings';
+import { detectLanguageLocally, findLanguageOption } from './lib/languages';
 import {
   PREVIOUS_SAMPLE_MARKER,
   PREVIOUS_SAMPLE_V2_MARKER,
@@ -91,6 +92,7 @@ import type {
 
 const STORAGE_KEY = 'polybee_draft_v1';
 const LEGACY_STORAGE_KEY = 'recto_draft_v1';
+const LAST_TARGET_LANG_KEY = 'polybee_last_target_lang';
 const MAX_HISTORY = 60;
 const MAX_VERSIONS = 50;
 
@@ -407,6 +409,20 @@ export default function App() {
   });
   const [toast, setToast] = useState<ToastState | null>(null);
 
+  const [selectedText, setSelectedText] = useState('');
+  const [selectedLangAttr, setSelectedLangAttr] = useState<string | null>(null);
+  const [detectedSourceLanguage, setDetectedSourceLanguage] = useState('');
+  const [isDetectingLanguage, setIsDetectingLanguage] = useState(false);
+  const [lastTargetLanguage, setLastTargetLanguage] = useState(() => {
+    try {
+      return localStorage.getItem(LAST_TARGET_LANG_KEY) || '';
+    } catch {
+      return '';
+    }
+  });
+  const [isTranslating, setIsTranslating] = useState(false);
+  const [translateError, setTranslateError] = useState<string | null>(null);
+
   const [versions, setVersions] = useState<DocumentVersion[]>(initial.versions);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [selectedVersionId, setSelectedVersionId] = useState<string | null>(null);
@@ -428,6 +444,8 @@ export default function App() {
   const toastTimerRef = useRef<number | null>(null);
   const historyDebounceRef = useRef<number | null>(null);
   const versionDebounceRef = useRef<number | null>(null);
+  const detectSeqRef = useRef(0);
+  const pointerInToolbarPopoverRef = useRef(false);
 
   // Undo / Redo history stack storing sanitized HTML + footnotes dictionary
   const historyRef = useRef<{ stack: HistoryEntry[]; index: number }>({
@@ -716,6 +734,8 @@ export default function App() {
       setHtmlSnapshot(clean);
       setMultiSelection(null);
       setHoveredFootnote(null);
+      setSelectedText('');
+      setSelectedLangAttr(null);
       if (editorRef.current) {
         editorRef.current.innerHTML = clean;
       }
@@ -747,6 +767,8 @@ export default function App() {
     setHtmlSnapshot(prev.html);
     setMultiSelection(null);
     setHoveredFootnote(null);
+    setSelectedText('');
+    setSelectedLangAttr(null);
     if (editorRef.current) {
       editorRef.current.innerHTML = prev.html;
     }
@@ -769,6 +791,8 @@ export default function App() {
     setHtmlSnapshot(next.html);
     setMultiSelection(null);
     setHoveredFootnote(null);
+    setSelectedText('');
+    setSelectedLangAttr(null);
     if (editorRef.current) {
       editorRef.current.innerHTML = next.html;
     }
@@ -799,12 +823,84 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as HTMLElement | null;
+      pointerInToolbarPopoverRef.current = Boolean(
+        target?.closest?.('[data-toolbar-popover="true"]')
+      );
+    };
+    const onFocusIn = (e: FocusEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target?.closest?.('[data-toolbar-popover="true"]')) {
+        pointerInToolbarPopoverRef.current = false;
+      }
+    };
+    window.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('focusin', onFocusIn, true);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('focusin', onFocusIn, true);
+    };
+  }, []);
+
+  const syncEditorSelection = useCallback(() => {
+    const root = editorRef.current;
+    if (!root || viewMode !== 'write') {
+      setSelectedText('');
+      setSelectedLangAttr(null);
+      return;
+    }
+    const sel = window.getSelection();
+    const inToolbarPopover =
+      pointerInToolbarPopoverRef.current ||
+      Boolean(document.activeElement?.closest?.('[data-toolbar-popover="true"]'));
+
+    if (!sel || sel.rangeCount === 0) {
+      if (!inToolbarPopover) {
+        setSelectedText('');
+        setSelectedLangAttr(null);
+      }
+      return;
+    }
+
+    const range = sel.getRangeAt(0);
+    if (!root.contains(range.commonAncestorContainer)) {
+      if (!inToolbarPopover) {
+        setSelectedText('');
+        setSelectedLangAttr(null);
+      }
+      return;
+    }
+
+    const text = range.toString();
+    if (!range.collapsed && text.trim().length > 0) {
+      savedRangeRef.current = range.cloneRange();
+      setSelectedText(text);
+      const startEl =
+        range.startContainer.nodeType === Node.ELEMENT_NODE
+          ? (range.startContainer as HTMLElement)
+          : range.startContainer.parentElement;
+      const langEl = startEl?.closest?.('[lang]') as HTMLElement | null;
+      setSelectedLangAttr(langEl?.getAttribute('lang') ?? null);
+    } else if (!inToolbarPopover) {
+      setSelectedText('');
+      setSelectedLangAttr(null);
+    }
+  }, [viewMode]);
+
+  useEffect(() => {
+    if (viewMode !== 'write') {
+      setSelectedText('');
+      setSelectedLangAttr(null);
+      return;
+    }
     const onSelectionChange = () => {
-      if (viewMode === 'write') updateActiveMarks();
+      updateActiveMarks();
+      syncEditorSelection();
     };
     document.addEventListener('selectionchange', onSelectionChange);
     return () => document.removeEventListener('selectionchange', onSelectionChange);
-  }, [updateActiveMarks, viewMode]);
+  }, [updateActiveMarks, syncEditorSelection, viewMode]);
 
   // Multi-selection actions
   const handleSelectByStyle = useCallback(
@@ -1378,6 +1474,288 @@ export default function App() {
     commitEditorChange(true);
     showToast('Converted to Wylie');
   }, [commitEditorChange, showToast]);
+
+  const handleOpenTranslate = useCallback(() => {
+    const text = selectedText.trim();
+    if (!text) return;
+
+    setTranslateError(null);
+    const local = detectLanguageLocally(text, selectedLangAttr);
+    setDetectedSourceLanguage(local.language);
+
+    if (!local.needsRemoteRefinement) {
+      setIsDetectingLanguage(false);
+      return;
+    }
+
+    const seq = ++detectSeqRef.current;
+    setIsDetectingLanguage(true);
+
+    void fetch('/api/detect-language', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: text.slice(0, 4000) }),
+    })
+      .then(async (res) => {
+        if (!res.ok) return null;
+        return (await res.json()) as { language?: string };
+      })
+      .then((data) => {
+        if (detectSeqRef.current !== seq) return;
+        const remoteLang = data?.language?.trim();
+        if (remoteLang) {
+          const matched = findLanguageOption(remoteLang);
+          setDetectedSourceLanguage(matched ? matched.name : remoteLang);
+        }
+      })
+      .catch(() => {
+        // Keep local language detection fallback
+      })
+      .finally(() => {
+        if (detectSeqRef.current === seq) {
+          setIsDetectingLanguage(false);
+        }
+      });
+  }, [selectedText, selectedLangAttr]);
+
+  const handleTranslate = useCallback(
+    async (sourceLanguage: string, targetLanguage: string): Promise<boolean> => {
+      const root = editorRef.current;
+      if (!root) {
+        setTranslateError('Select text in the document to translate.');
+        return false;
+      }
+
+      let activeRange =
+        savedRangeRef.current && root.contains(savedRangeRef.current.commonAncestorContainer)
+          ? savedRangeRef.current
+          : null;
+      if (!activeRange) {
+        const liveSel = window.getSelection();
+        if (
+          liveSel &&
+          liveSel.rangeCount > 0 &&
+          !liveSel.isCollapsed &&
+          root.contains(liveSel.getRangeAt(0).commonAncestorContainer)
+        ) {
+          activeRange = liveSel.getRangeAt(0).cloneRange();
+        }
+      }
+
+      const textToTranslate = (activeRange?.toString() || selectedText).trim();
+      if (!activeRange || !textToTranslate) {
+        setTranslateError('Select text in the document to translate.');
+        return false;
+      }
+
+      const rawSrc = sourceLanguage.trim();
+      const rawTgt = targetLanguage.trim();
+      if (!rawSrc || !rawTgt) {
+        setTranslateError('Both source and target languages are required.');
+        return false;
+      }
+
+      const sourceOpt = findLanguageOption(rawSrc);
+      const targetOpt = findLanguageOption(rawTgt);
+      const src = sourceOpt ? sourceOpt.name : rawSrc;
+      const tgt = targetOpt ? targetOpt.name : rawTgt;
+
+      setIsTranslating(true);
+      setTranslateError(null);
+
+      try {
+        const res = await fetch('/api/translate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            text: textToTranslate,
+            sourceLanguage: src,
+            targetLanguage: tgt,
+          }),
+        });
+
+        const data = (await res.json().catch(() => ({}))) as {
+          translation?: string;
+          error?: string;
+        };
+
+        if (!res.ok) {
+          setTranslateError(data.error || 'Translation failed. Please try again.');
+          return false;
+        }
+
+        const translatedText = data.translation?.trim() || '';
+        if (!translatedText) {
+          setTranslateError('Empty translation returned.');
+          return false;
+        }
+
+        setLastTargetLanguage(tgt);
+        try {
+          localStorage.setItem(LAST_TARGET_LANG_KEY, tgt);
+        } catch {
+          // Ignore storage write failure
+        }
+
+        // Compute insertion range right after the selected text (handles triple-click ranges ending at offset 0 of next block)
+        const insertRange = activeRange.cloneRange();
+        if (
+          insertRange.endOffset === 0 &&
+          insertRange.startContainer !== insertRange.endContainer
+        ) {
+          const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+          let lastTextBeforeEnd: Text | null = null;
+          let node = walker.nextNode();
+          while (node) {
+            const txtNode = node as Text;
+            if (txtNode.data.length > 0 && insertRange.intersectsNode(txtNode)) {
+              lastTextBeforeEnd = txtNode;
+            }
+            node = walker.nextNode();
+          }
+          if (lastTextBeforeEnd) {
+            insertRange.setStart(lastTextBeforeEnd, lastTextBeforeEnd.data.length);
+            insertRange.collapse(true);
+          } else {
+            insertRange.collapse(false);
+          }
+        } else {
+          insertRange.collapse(false);
+        }
+
+        const spanAttrs = targetOpt
+          ? ` lang="${targetOpt.code}"${targetOpt.rtl ? ' dir="rtl"' : ''}`
+          : '';
+        const paragraphsHtml = translatedText
+          .split(/\r?\n{2,}/)
+          .map((para) => {
+            const escapedPara = para
+              .replace(/&/g, '&amp;')
+              .replace(/</g, '&lt;')
+              .replace(/>/g, '&gt;')
+              .replace(/"/g, '&quot;')
+              .replace(/\r?\n/g, '<br>');
+            return `<p><span${spanAttrs}>${escapedPara}</span></p>`;
+          })
+          .join('');
+        const safeInsertHtml = sanitizeRichHtml(paragraphsHtml);
+
+        const template = document.createElement('template');
+        template.innerHTML = safeInsertHtml;
+        const frag = template.content;
+        const lastInserted = frag.lastChild;
+
+        const anchorEl =
+          insertRange.endContainer.nodeType === Node.ELEMENT_NODE
+            ? (insertRange.endContainer as HTMLElement)
+            : insertRange.endContainer.parentElement;
+        const blockEl = anchorEl?.closest?.(
+          'p, h1, h2, h3, h4, h5, h6, blockquote, pre, li'
+        ) as HTMLElement | null;
+
+        const prevScrollX = window.scrollX;
+        const prevScrollY = window.scrollY;
+
+        root.focus({ preventScroll: true });
+
+        if (blockEl && root.contains(blockEl) && blockEl !== root) {
+          const tag = blockEl.tagName.toLowerCase();
+          if (tag === 'li') {
+            insertRange.insertNode(frag);
+          } else {
+            const tailRange = document.createRange();
+            tailRange.setStart(insertRange.endContainer, insertRange.endOffset);
+            tailRange.setEnd(blockEl, blockEl.childNodes.length);
+            const hasTail = tailRange.toString().trim().length > 0;
+
+            let tailBlock: HTMLElement | null = null;
+            if (hasTail && (tag === 'p' || tag === 'blockquote')) {
+              const tailFrag = tailRange.extractContents();
+              while (
+                tailFrag.firstChild &&
+                tailFrag.firstChild.nodeType === Node.TEXT_NODE
+              ) {
+                const txt = tailFrag.firstChild as Text;
+                txt.data = txt.data.replace(/^\s+/, '');
+                if (txt.data.length === 0) {
+                  tailFrag.removeChild(txt);
+                } else {
+                  break;
+                }
+              }
+              if (
+                blockEl.lastChild &&
+                blockEl.lastChild.nodeType === Node.TEXT_NODE
+              ) {
+                const endTxt = blockEl.lastChild as Text;
+                endTxt.data = endTxt.data.replace(/\s+$/, '');
+              }
+              if (tailFrag.textContent?.trim()) {
+                tailBlock = document.createElement(tag);
+                tailBlock.appendChild(tailFrag);
+              }
+            }
+
+            const parent = blockEl.parentNode;
+            if (parent) {
+              const nextRef = blockEl.nextSibling;
+              parent.insertBefore(frag, nextRef);
+              if (tailBlock && lastInserted?.parentNode) {
+                lastInserted.parentNode.insertBefore(
+                  tailBlock,
+                  lastInserted.nextSibling
+                );
+              }
+            } else {
+              insertRange.insertNode(frag);
+            }
+          }
+        } else {
+          insertRange.insertNode(frag);
+        }
+
+        if (lastInserted) {
+          const after = document.createRange();
+          after.selectNodeContents(lastInserted);
+          after.collapse(false);
+          const sel = window.getSelection();
+          sel?.removeAllRanges();
+          sel?.addRange(after);
+        }
+
+        if (window.scrollX !== prevScrollX || window.scrollY !== prevScrollY) {
+          window.scrollTo({
+            left: prevScrollX,
+            top: prevScrollY,
+            behavior: 'instant' as ScrollBehavior,
+          });
+        }
+        window.requestAnimationFrame(() => {
+          if (window.scrollX !== prevScrollX || window.scrollY !== prevScrollY) {
+            window.scrollTo({
+              left: prevScrollX,
+              top: prevScrollY,
+              behavior: 'instant' as ScrollBehavior,
+            });
+          }
+        });
+
+        savedRangeRef.current = null;
+        setSelectedText('');
+        setSelectedLangAttr(null);
+        commitEditorChange(true);
+        updateActiveMarks();
+        showToast(`Translated to ${tgt}`);
+        return true;
+      } catch {
+        setTranslateError('Network error while translating. Please try again.');
+        return false;
+      } finally {
+        setIsTranslating(false);
+      }
+    },
+    [selectedText, commitEditorChange, updateActiveMarks, showToast]
+  );
 
   // Inline formatting commands (smartly apply to multi-selection if active!)
   const handleToggleMark = useCallback(
@@ -2353,6 +2731,12 @@ export default function App() {
                   activeMarks={activeMarks}
                   sheetFont={sheetFont}
                   isEmpty={isEmpty}
+                  hasSelection={selectedText.trim().length > 0}
+                  detectedSourceLanguage={detectedSourceLanguage}
+                  isDetectingLanguage={isDetectingLanguage}
+                  lastTargetLanguage={lastTargetLanguage}
+                  isTranslating={isTranslating}
+                  translateError={translateError}
                   onUndo={handleUndo}
                   onRedo={handleRedo}
                   onBlockChange={handleBlockChange}
@@ -2362,6 +2746,8 @@ export default function App() {
                   onApplyHighlight={handleApplyHighlight}
                   onClearFormatting={handleClearFormatting}
                   onInsertFootnote={() => openInsertFootnoteDialog(false)}
+                  onOpenTranslate={handleOpenTranslate}
+                  onTranslate={handleTranslate}
                   onSheetFontChange={setSheetFont}
                   onPasteClick={() => void handleToolbarPaste()}
                   onClearDoc={handleClearDoc}

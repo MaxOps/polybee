@@ -7,8 +7,10 @@ import {
   Eraser,
   Highlighter,
   Italic,
+  Languages,
   List,
   ListOrdered,
+  Loader2,
   Palette,
   Quote,
   Redo2,
@@ -19,8 +21,9 @@ import {
   Underline,
   Undo2,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { filterLanguages, type LanguageOption } from '../lib/languages';
 import type { SheetFont } from '../types';
 
 const TEXT_COLORS = [
@@ -62,6 +65,12 @@ interface EditorToolbarProps {
   activeMarks: ActiveMarks;
   sheetFont: SheetFont;
   isEmpty: boolean;
+  hasSelection: boolean;
+  detectedSourceLanguage: string;
+  isDetectingLanguage: boolean;
+  lastTargetLanguage: string;
+  isTranslating: boolean;
+  translateError: string | null;
   onUndo: () => void;
   onRedo: () => void;
   onBlockChange: (tag: string) => void;
@@ -71,9 +80,151 @@ interface EditorToolbarProps {
   onApplyHighlight: (color: string | null) => void;
   onClearFormatting: () => void;
   onInsertFootnote: () => void;
+  onOpenTranslate: () => void;
+  onTranslate: (sourceLanguage: string, targetLanguage: string) => Promise<boolean>;
   onSheetFontChange: (font: SheetFont) => void;
   onPasteClick: () => void;
   onClearDoc: () => void;
+}
+
+interface LanguageInputProps {
+  label: string;
+  placeholder: string;
+  value: string;
+  inputRef?: React.RefObject<HTMLInputElement | null>;
+  isDetecting?: boolean;
+  suggestions: LanguageOption[];
+  suggestionsOpen: boolean;
+  activeIndex: number;
+  listboxId: string;
+  onChange: (nextValue: string) => void;
+  onOpenSuggestions: () => void;
+  onCloseSuggestions: () => void;
+  onMoveIndex: (delta: number) => void;
+  onPickLanguage: (name: string) => void;
+  onSubmitReady: () => void;
+}
+
+function LanguageInput({
+  label,
+  placeholder,
+  value,
+  inputRef,
+  isDetecting = false,
+  suggestions,
+  suggestionsOpen,
+  activeIndex,
+  listboxId,
+  onChange,
+  onOpenSuggestions,
+  onCloseSuggestions,
+  onMoveIndex,
+  onPickLanguage,
+  onSubmitReady,
+}: LanguageInputProps) {
+  const inputId = useId();
+  const fallbackRef = useRef<HTMLInputElement>(null);
+  const resolvedRef = inputRef ?? fallbackRef;
+
+  return (
+    <div>
+      <div className="mb-1 flex items-center justify-between">
+        <label
+          htmlFor={inputId}
+          className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400"
+        >
+          {label}
+        </label>
+        {isDetecting && (
+          <span className="inline-flex items-center gap-1 text-[10px] text-zinc-400 dark:text-zinc-500">
+            <Loader2 className="h-2.5 w-2.5 animate-spin" />
+            Detecting
+          </span>
+        )}
+      </div>
+      <div className="relative flex items-center">
+        <input
+          ref={resolvedRef}
+          id={inputId}
+          type="text"
+          value={value}
+          placeholder={placeholder}
+          autoComplete="off"
+          role="combobox"
+          aria-autocomplete="list"
+          aria-expanded={suggestionsOpen && suggestions.length > 0}
+          aria-controls={listboxId}
+          onChange={(e) => {
+            onChange(e.target.value);
+            onOpenSuggestions();
+          }}
+          onBlur={() => {
+            onCloseSuggestions();
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowDown') {
+              e.preventDefault();
+              if (!suggestionsOpen) {
+                onOpenSuggestions();
+              } else {
+                onMoveIndex(1);
+              }
+              return;
+            }
+            if (e.key === 'ArrowUp') {
+              if (suggestionsOpen && suggestions.length > 0) {
+                e.preventDefault();
+                onMoveIndex(-1);
+              }
+              return;
+            }
+            if (e.key === 'Escape') {
+              if (suggestionsOpen) {
+                e.preventDefault();
+                e.stopPropagation();
+                onCloseSuggestions();
+              }
+              return;
+            }
+            if (e.key === 'Enter') {
+              if (suggestionsOpen && suggestions.length > 0) {
+                e.preventDefault();
+                const chosen = suggestions[activeIndex] ?? suggestions[0];
+                if (chosen) {
+                  onPickLanguage(chosen.name);
+                }
+                return;
+              }
+              e.preventDefault();
+              onSubmitReady();
+            }
+          }}
+          className="h-8 w-full rounded-lg border border-zinc-200 bg-zinc-50/70 pl-2.5 pr-7 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-blue-500 focus:bg-white focus:outline-none dark:border-zinc-700 dark:bg-zinc-800/70 dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-blue-400 dark:focus:bg-zinc-800"
+        />
+        <button
+          type="button"
+          tabIndex={-1}
+          aria-label={`Toggle ${label} language options`}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => {
+            resolvedRef.current?.focus();
+            if (suggestionsOpen) {
+              onCloseSuggestions();
+            } else {
+              onOpenSuggestions();
+            }
+          }}
+          className="absolute right-1.5 flex h-5 w-5 items-center justify-center rounded text-zinc-400 transition-colors hover:text-zinc-600 dark:text-zinc-500 dark:hover:text-zinc-300"
+        >
+          <ChevronDown
+            className={`h-3 w-3 transition-transform duration-150 ${
+              suggestionsOpen ? 'rotate-180' : ''
+            }`}
+          />
+        </button>
+      </div>
+    </div>
+  );
 }
 
 export function EditorToolbar({
@@ -82,6 +233,12 @@ export function EditorToolbar({
   activeMarks,
   sheetFont,
   isEmpty,
+  hasSelection,
+  detectedSourceLanguage,
+  isDetectingLanguage,
+  lastTargetLanguage,
+  isTranslating,
+  translateError,
   onUndo,
   onRedo,
   onBlockChange,
@@ -91,30 +248,65 @@ export function EditorToolbar({
   onApplyHighlight,
   onClearFormatting,
   onInsertFootnote,
+  onOpenTranslate,
+  onTranslate,
   onSheetFontChange,
   onPasteClick,
   onClearDoc,
 }: EditorToolbarProps) {
-  const [openMenu, setOpenMenu] = useState<'color' | 'highlight' | 'font' | null>(null);
+  const [openMenu, setOpenMenu] = useState<'color' | 'highlight' | 'font' | 'translate' | null>(
+    null
+  );
   const [popoverCoords, setPopoverCoords] = useState<{ left: number; top: number }>({
     left: 0,
     top: 0,
   });
   const [isAtTop, setIsAtTop] = useState(false);
+  const [sourceInput, setSourceInput] = useState('');
+  const [sourceEdited, setSourceEdited] = useState(false);
+  const [targetInput, setTargetInput] = useState('');
+  const [showTranslateAction, setShowTranslateAction] = useState(false);
+  const [suggestField, setSuggestField] = useState<'from' | 'to' | null>(null);
+  const [suggestIndex, setSuggestIndex] = useState(0);
+  const suggestListboxId = useId();
+
+  const activeSuggestions = useMemo(() => {
+    if (!suggestField) return [];
+    const query = suggestField === 'from' ? sourceInput : targetInput;
+    return filterLanguages(query, 6);
+  }, [suggestField, sourceInput, targetInput]);
+
   const toolbarRef = useRef<HTMLDivElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
+  const targetInputRef = useRef<HTMLInputElement>(null);
+
+  const runTranslate = (srcRaw: string, tgtRaw: string) => {
+    const src = srcRaw.trim();
+    const tgt = tgtRaw.trim();
+    if (!src || !tgt || isTranslating) return;
+    setSuggestField(null);
+    setSuggestIndex(0);
+    void onTranslate(src, tgt).then((ok) => {
+      if (ok) setOpenMenu(null);
+    });
+  };
+
+  const submitTranslate = () => {
+    runTranslate(sourceInput, targetInput);
+  };
 
   const togglePopover = (
-    kind: 'color' | 'highlight' | 'font',
+    kind: 'color' | 'highlight' | 'font' | 'translate',
     buttonEl: HTMLButtonElement
   ) => {
+    if (kind === 'translate' && !hasSelection) return;
     if (openMenu === kind) {
       setOpenMenu(null);
       return;
     }
     const rect = buttonEl.getBoundingClientRect();
-    const menuWidth = kind === 'font' ? 148 : 172;
-    const menuHeight = kind === 'font' ? 116 : 38;
+    const menuWidth = kind === 'translate' ? 288 : kind === 'font' ? 148 : 172;
+    const menuHeight = kind === 'translate' ? 226 : kind === 'font' ? 116 : 38;
     const desiredLeft =
       kind === 'font'
         ? rect.right - menuWidth
@@ -126,8 +318,42 @@ export function EditorToolbar({
     const fitsBelow = rect.bottom + 8 + menuHeight <= window.innerHeight - 12;
     const top = fitsBelow ? rect.bottom + 8 : Math.max(12, rect.top - menuHeight - 8);
     setPopoverCoords({ left, top });
+
+    if (kind === 'translate') {
+      const hasInitialTarget = Boolean(lastTargetLanguage.trim());
+      setSourceEdited(false);
+      setSourceInput(detectedSourceLanguage);
+      setTargetInput(lastTargetLanguage);
+      setShowTranslateAction(hasInitialTarget);
+      setSuggestField(null);
+      setSuggestIndex(0);
+      onOpenTranslate();
+      setOpenMenu('translate');
+      window.requestAnimationFrame(() => {
+        const targetEl = targetInputRef.current;
+        if (!targetEl) return;
+        targetEl.focus();
+        if (lastTargetLanguage) {
+          targetEl.select();
+        }
+      });
+      return;
+    }
+
     setOpenMenu(kind);
   };
+
+  useEffect(() => {
+    if (openMenu === 'translate' && !sourceEdited) {
+      setSourceInput(detectedSourceLanguage);
+    }
+  }, [openMenu, sourceEdited, detectedSourceLanguage]);
+
+  useEffect(() => {
+    if (openMenu === 'translate' && !hasSelection) {
+      setOpenMenu(null);
+    }
+  }, [openMenu, hasSelection]);
 
   useEffect(() => {
     if (!openMenu) return;
@@ -144,15 +370,19 @@ export function EditorToolbar({
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setOpenMenu(null);
     };
-    const onScrollOrResize = () => setOpenMenu(null);
+    const onScrollOrResize = () => {
+      if (openMenu !== 'translate') {
+        setOpenMenu(null);
+      }
+    };
     const toolbarEl = toolbarRef.current;
-    window.addEventListener('mousedown', close);
+    window.addEventListener('mousedown', close, true);
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('scroll', onScrollOrResize, { passive: true });
     window.addEventListener('resize', onScrollOrResize);
     toolbarEl?.addEventListener('scroll', onScrollOrResize, { passive: true });
     return () => {
-      window.removeEventListener('mousedown', close);
+      window.removeEventListener('mousedown', close, true);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('scroll', onScrollOrResize);
       window.removeEventListener('resize', onScrollOrResize);
@@ -400,6 +630,23 @@ export function EditorToolbar({
         >
           <Eraser className="h-3.5 w-3.5" />
         </button>
+
+        <span className="mx-1.5 h-4 w-px bg-zinc-200 dark:bg-zinc-800" aria-hidden="true" />
+
+        {/* Translate selection */}
+        <button
+          type="button"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={(e) => togglePopover('translate', e.currentTarget)}
+          disabled={!hasSelection}
+          title={hasSelection ? 'Translate selected text' : 'Select text to translate'}
+          aria-label="Translate selection"
+          aria-haspopup="dialog"
+          aria-expanded={openMenu === 'translate'}
+          className={`${iconBtn(openMenu === 'translate')} disabled:opacity-30 disabled:pointer-events-none`}
+        >
+          <Languages className="h-3.5 w-3.5" />
+        </button>
       </div>
 
       {/* Right utilities: Typeface dropdown, Paste, Clear */}
@@ -451,7 +698,198 @@ export function EditorToolbar({
 
       {openMenu &&
         createPortal(
-          openMenu === 'font' ? (
+          openMenu === 'translate' ? (
+            <div
+              ref={popoverRef}
+              data-toolbar-popover="true"
+              role="dialog"
+              aria-label="Translate selected text"
+              style={{ left: popoverCoords.left, top: popoverCoords.top }}
+              className="no-print recto-pop fixed z-50 w-[288px] rounded-xl border border-zinc-200 bg-white p-3 shadow-[0_14px_38px_-10px_rgba(0,0,0,0.22)] dark:border-zinc-700 dark:bg-zinc-900 dark:shadow-[0_16px_40px_-10px_rgba(0,0,0,0.75)]"
+            >
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  submitTranslate();
+                }}
+                className="flex flex-col gap-2.5"
+              >
+                <LanguageInput
+                  label="From"
+                  placeholder="Detected language"
+                  value={sourceInput}
+                  isDetecting={isDetectingLanguage && !sourceEdited}
+                  suggestions={suggestField === 'from' ? activeSuggestions : []}
+                  suggestionsOpen={suggestField === 'from'}
+                  activeIndex={suggestIndex}
+                  listboxId={suggestListboxId}
+                  onChange={(val) => {
+                    setSourceEdited(true);
+                    setSourceInput(val);
+                  }}
+                  onOpenSuggestions={() => {
+                    setSuggestField('from');
+                    setSuggestIndex(0);
+                  }}
+                  onCloseSuggestions={() => {
+                    setSuggestField((cur) => (cur === 'from' ? null : cur));
+                  }}
+                  onMoveIndex={(delta) => {
+                    if (activeSuggestions.length === 0) return;
+                    setSuggestIndex(
+                      (prev) =>
+                        (prev + delta + activeSuggestions.length) %
+                        activeSuggestions.length
+                    );
+                  }}
+                  onPickLanguage={(name) => {
+                    setSourceEdited(true);
+                    setSourceInput(name);
+                    setSuggestField(null);
+                    setSuggestIndex(0);
+                    if (!targetInput.trim()) {
+                      targetInputRef.current?.focus();
+                    }
+                  }}
+                  onSubmitReady={submitTranslate}
+                />
+
+                <LanguageInput
+                  label="To"
+                  placeholder="Target language"
+                  value={targetInput}
+                  inputRef={targetInputRef}
+                  suggestions={suggestField === 'to' ? activeSuggestions : []}
+                  suggestionsOpen={suggestField === 'to'}
+                  activeIndex={suggestIndex}
+                  listboxId={suggestListboxId}
+                  onChange={(val) => {
+                    setTargetInput(val);
+                    if (!val.trim()) {
+                      setShowTranslateAction(false);
+                    }
+                  }}
+                  onOpenSuggestions={() => {
+                    setSuggestField('to');
+                    setSuggestIndex(0);
+                  }}
+                  onCloseSuggestions={() => {
+                    setSuggestField((cur) => (cur === 'to' ? null : cur));
+                  }}
+                  onMoveIndex={(delta) => {
+                    if (activeSuggestions.length === 0) return;
+                    setSuggestIndex(
+                      (prev) =>
+                        (prev + delta + activeSuggestions.length) %
+                        activeSuggestions.length
+                    );
+                  }}
+                  onPickLanguage={(name) => {
+                    setTargetInput(name);
+                    setSuggestField(null);
+                    setSuggestIndex(0);
+                    if (sourceInput.trim()) {
+                      runTranslate(sourceInput, name);
+                    } else {
+                      setShowTranslateAction(true);
+                    }
+                  }}
+                  onSubmitReady={submitTranslate}
+                />
+
+                {suggestField && activeSuggestions.length > 0 && (
+                  <ul
+                    id={suggestListboxId}
+                    role="listbox"
+                    aria-label="Language suggestions"
+                    className="max-h-32 overflow-y-auto rounded-lg border border-zinc-200 bg-zinc-50/80 p-1 dark:border-zinc-700 dark:bg-zinc-800/80"
+                  >
+                    {activeSuggestions.map((lang, idx) => {
+                      const isHighlighted = idx === suggestIndex;
+                      return (
+                        <li
+                          key={lang.code}
+                          role="option"
+                          aria-selected={isHighlighted}
+                        >
+                          <button
+                            type="button"
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() => {
+                              if (suggestField === 'from') {
+                                setSourceEdited(true);
+                                setSourceInput(lang.name);
+                                setSuggestField(null);
+                                setSuggestIndex(0);
+                                if (!targetInput.trim()) {
+                                  targetInputRef.current?.focus();
+                                }
+                              } else {
+                                setTargetInput(lang.name);
+                                setSuggestField(null);
+                                setSuggestIndex(0);
+                                if (sourceInput.trim()) {
+                                  runTranslate(sourceInput, lang.name);
+                                } else {
+                                  setShowTranslateAction(true);
+                                }
+                              }
+                            }}
+                            onMouseEnter={() => setSuggestIndex(idx)}
+                            className={`flex w-full items-center justify-between rounded-md px-2 py-1 text-left text-xs transition-colors ${
+                              isHighlighted
+                                ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300'
+                                : 'text-zinc-700 hover:bg-zinc-100 dark:text-zinc-200 dark:hover:bg-zinc-700/70'
+                            }`}
+                          >
+                            <span>{lang.name}</span>
+                            <span className="font-mono text-[10px] uppercase text-zinc-400 dark:text-zinc-500">
+                              {lang.code}
+                            </span>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+
+                {translateError && (
+                  <p className="rounded-md bg-rose-50 px-2.5 py-1.5 text-[11px] leading-snug text-rose-700 dark:bg-rose-950/50 dark:text-rose-300">
+                    {translateError}
+                  </p>
+                )}
+
+                {(showTranslateAction || Boolean(translateError)) &&
+                Boolean(sourceInput.trim()) &&
+                Boolean(targetInput.trim()) ? (
+                  <button
+                    type="submit"
+                    disabled={!sourceInput.trim() || !targetInput.trim() || isTranslating}
+                    className="mt-0.5 flex h-8 w-full items-center justify-center gap-1.5 rounded-lg bg-zinc-900 px-3 text-xs font-medium text-white transition-colors hover:bg-zinc-800 disabled:pointer-events-none disabled:opacity-40 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200"
+                  >
+                    {isTranslating ? (
+                      <>
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        <span>Translating…</span>
+                      </>
+                    ) : (
+                      <>
+                        <Languages className="h-3.5 w-3.5" />
+                        <span>Translate</span>
+                      </>
+                    )}
+                  </button>
+                ) : (
+                  isTranslating && (
+                    <div className="mt-0.5 flex h-8 w-full items-center justify-center gap-1.5 rounded-lg bg-zinc-100 px-3 text-xs font-medium text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      <span>Translating…</span>
+                    </div>
+                  )
+                )}
+              </form>
+            </div>
+          ) : openMenu === 'font' ? (
             <div
               ref={popoverRef}
               role="menu"
