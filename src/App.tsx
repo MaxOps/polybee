@@ -16,8 +16,10 @@ import { VersionHistorySidebar } from './components/VersionHistorySidebar';
 import {
   applyBatchAction,
   computeHighlightRects,
+  computeRangeHighlightRects,
   scrollMatchIntoView,
   type BatchFormatAction,
+  type SimpleHighlightRect,
 } from './lib/batchEdit';
 import {
   buildEncodingOptions,
@@ -422,6 +424,10 @@ export default function App() {
   });
   const [isTranslating, setIsTranslating] = useState(false);
   const [translateError, setTranslateError] = useState<string | null>(null);
+  const [isTranslateMenuOpen, setIsTranslateMenuOpen] = useState(false);
+  const [translateHighlightRects, setTranslateHighlightRects] = useState<
+    SimpleHighlightRect[]
+  >([]);
 
   const [versions, setVersions] = useState<DocumentVersion[]>(initial.versions);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -636,6 +642,33 @@ export default function App() {
       window.removeEventListener('resize', update);
     };
   }, [multiSelection, isDocumentView, recomputeHighlights]);
+
+  // Keep selected text visually highlighted while the Translate menu holds focus
+  useEffect(() => {
+    if (!isTranslateMenuOpen || !isDocumentView || isReadMode) {
+      setTranslateHighlightRects([]);
+      return;
+    }
+    const update = () => {
+      const host = overlayHostRef.current;
+      const root = editorRef.current;
+      const range = savedRangeRef.current;
+      if (!host || !root || !range || !root.contains(range.commonAncestorContainer)) {
+        setTranslateHighlightRects([]);
+        return;
+      }
+      setTranslateHighlightRects(computeRangeHighlightRects(range, host));
+    };
+    update();
+
+    const ro = new ResizeObserver(update);
+    if (editorRef.current) ro.observe(editorRef.current);
+    window.addEventListener('resize', update);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', update);
+    };
+  }, [isTranslateMenuOpen, isDocumentView, isReadMode, selectedText, sheetFont, isDark]);
 
   const recordVersionSnapshot = useCallback(
     (snapshot: DocumentSnapshot, summary?: string): DocumentVersion | null => {
@@ -1517,6 +1550,35 @@ export default function App() {
         }
       });
   }, [selectedText, selectedLangAttr]);
+
+  const handleTranslateMenuOpenChange = useCallback(
+    (isOpen: boolean, restoreSelection = false) => {
+      setIsTranslateMenuOpen(isOpen);
+      if (!isOpen && restoreSelection) {
+        const root = editorRef.current;
+        const range = savedRangeRef.current;
+        if (root && range && root.contains(range.commonAncestorContainer)) {
+          const prevScrollX = window.scrollX;
+          const prevScrollY = window.scrollY;
+          root.focus({ preventScroll: true });
+          const sel = window.getSelection();
+          if (sel) {
+            sel.removeAllRanges();
+            sel.addRange(range);
+          }
+          if (window.scrollX !== prevScrollX || window.scrollY !== prevScrollY) {
+            window.scrollTo({
+              left: prevScrollX,
+              top: prevScrollY,
+              behavior: 'instant' as ScrollBehavior,
+            });
+          }
+          updateActiveMarks();
+        }
+      }
+    },
+    [updateActiveMarks]
+  );
 
   const handleTranslate = useCallback(
     async (sourceLanguage: string, targetLanguage: string): Promise<boolean> => {
@@ -2747,6 +2809,7 @@ export default function App() {
                   onClearFormatting={handleClearFormatting}
                   onInsertFootnote={() => openInsertFootnoteDialog(false)}
                   onOpenTranslate={handleOpenTranslate}
+                  onTranslateMenuOpenChange={handleTranslateMenuOpenChange}
                   onTranslate={handleTranslate}
                   onSheetFontChange={setSheetFont}
                   onPasteClick={() => void handleToolbarPaste()}
@@ -2796,6 +2859,28 @@ export default function App() {
                         />
                       );
                     })}
+                  </div>
+                )}
+
+                {/* Pending selection visual highlight while Translate menu is open */}
+                {translateHighlightRects.length > 0 && isTranslateMenuOpen && !multiSelection && (
+                  <div
+                    aria-hidden="true"
+                    className={`no-print pointer-events-none absolute inset-0 overflow-hidden ${
+                      isReadMode ? '' : 'rounded-xl'
+                    }`}
+                  >
+                    {translateHighlightRects.map((rect, idx) => (
+                      <div
+                        key={`translate-sel-${idx}`}
+                        style={{
+                          transform: `translate3d(${rect.left}px, ${rect.top}px, 0)`,
+                          width: rect.width,
+                          height: rect.height,
+                        }}
+                        className="absolute left-0 top-0 rounded-[2px] bg-blue-500/22 dark:bg-blue-400/28"
+                      />
+                    ))}
                   </div>
                 )}
 

@@ -41,6 +41,84 @@ export function computeHighlightRects(
   return rects;
 }
 
+export interface SimpleHighlightRect {
+  top: number;
+  left: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * Compute visual overlay rectangles relative to an overlay container for an arbitrary DOM Range.
+ */
+export function computeRangeHighlightRects(
+  range: Range,
+  container: HTMLElement
+): SimpleHighlightRect[] {
+  if (range.collapsed || !container.contains(range.commonAncestorContainer)) {
+    return [];
+  }
+
+  const containerRect = container.getBoundingClientRect();
+  const rects: SimpleHighlightRect[] = [];
+
+  const pushClientRects = (r: Range) => {
+    const clientRects = r.getClientRects();
+    for (let i = 0; i < clientRects.length; i++) {
+      const cr = clientRects[i];
+      if (cr.width < 1 || cr.height < 1) continue;
+      rects.push({
+        top: cr.top - containerRect.top + container.scrollTop,
+        left: cr.left - containerRect.left + container.scrollLeft,
+        width: cr.width,
+        height: cr.height,
+      });
+    }
+  };
+
+  if (range.commonAncestorContainer.nodeType === Node.TEXT_NODE) {
+    pushClientRects(range);
+    return rects;
+  }
+
+  const walker = document.createTreeWalker(
+    range.commonAncestorContainer,
+    NodeFilter.SHOW_TEXT
+  );
+  let node = walker.nextNode() as Text | null;
+  while (node) {
+    const len = node.data.length;
+    if (len > 0) {
+      let intersects = true;
+      try {
+        if (range.comparePoint(node, 0) > 0) {
+          intersects = false;
+        } else if (range.comparePoint(node, len) < 0) {
+          intersects = false;
+        }
+      } catch {
+        intersects = false;
+      }
+
+      if (intersects) {
+        const start =
+          node === range.startContainer ? Math.min(range.startOffset, len) : 0;
+        const end =
+          node === range.endContainer ? Math.min(range.endOffset, len) : len;
+        if (start < end) {
+          const sub = document.createRange();
+          sub.setStart(node, start);
+          sub.setEnd(node, end);
+          pushClientRects(sub);
+        }
+      }
+    }
+    node = walker.nextNode() as Text | null;
+  }
+
+  return rects;
+}
+
 /**
  * Sort segments in strict reverse document order so mutations never invalidate earlier offsets.
  */

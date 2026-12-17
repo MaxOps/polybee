@@ -85,6 +85,7 @@ interface EditorToolbarProps {
   onClearFormatting: () => void;
   onInsertFootnote: () => void;
   onOpenTranslate: () => void;
+  onTranslateMenuOpenChange?: (isOpen: boolean, restoreSelection?: boolean) => void;
   onTranslate: (sourceLanguage: string, targetLanguage: string) => Promise<boolean>;
   onSheetFontChange: (font: SheetFont) => void;
   onPasteClick: () => void;
@@ -253,6 +254,7 @@ export function EditorToolbar({
   onClearFormatting,
   onInsertFootnote,
   onOpenTranslate,
+  onTranslateMenuOpenChange,
   onTranslate,
   onSheetFontChange,
   onPasteClick,
@@ -289,6 +291,11 @@ export function EditorToolbar({
   const popoverRef = useRef<HTMLDivElement>(null);
   const sourceInputRef = useRef<HTMLInputElement>(null);
   const targetInputRef = useRef<HTMLInputElement>(null);
+  const onTranslateMenuOpenChangeRef = useRef(onTranslateMenuOpenChange);
+
+  useEffect(() => {
+    onTranslateMenuOpenChangeRef.current = onTranslateMenuOpenChange;
+  }, [onTranslateMenuOpenChange]);
 
   const runTranslate = (srcRaw: string, tgtRaw: string) => {
     const src = srcRaw.trim();
@@ -297,7 +304,10 @@ export function EditorToolbar({
     setSuggestField(null);
     setSuggestIndex(0);
     void onTranslate(src, tgt).then((ok) => {
-      if (ok) setOpenMenu(null);
+      if (ok) {
+        onTranslateMenuOpenChangeRef.current?.(false, false);
+        setOpenMenu(null);
+      }
     });
   };
 
@@ -312,8 +322,14 @@ export function EditorToolbar({
   ) => {
     if (kind === 'translate' && !hasSelection) return;
     if (openMenu === kind) {
+      if (kind === 'translate') {
+        onTranslateMenuOpenChangeRef.current?.(false, true);
+      }
       setOpenMenu(null);
       return;
+    }
+    if (openMenu === 'translate') {
+      onTranslateMenuOpenChangeRef.current?.(false, true);
     }
     const rect = buttonEl.getBoundingClientRect();
     const menuWidth = kind === 'translate' ? 288 : kind === 'font' ? 148 : 172;
@@ -337,6 +353,7 @@ export function EditorToolbar({
       setSuggestField(null);
       setSuggestIndex(0);
       onOpenTranslate();
+      onTranslateMenuOpenChangeRef.current?.(true, false);
       setOpenMenu('translate');
       window.requestAnimationFrame(() => {
         const targetEl = targetInputRef.current;
@@ -360,6 +377,7 @@ export function EditorToolbar({
 
   useEffect(() => {
     if (openMenu === 'translate' && !hasSelection) {
+      onTranslateMenuOpenChangeRef.current?.(false, false);
       setOpenMenu(null);
     }
   }, [openMenu, hasSelection]);
@@ -373,11 +391,19 @@ export function EditorToolbar({
         !toolbarRef.current.contains(target) &&
         (!popoverRef.current || !popoverRef.current.contains(target))
       ) {
+        if (openMenu === 'translate') {
+          onTranslateMenuOpenChangeRef.current?.(false, false);
+        }
         setOpenMenu(null);
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpenMenu(null);
+      if (e.key === 'Escape') {
+        if (openMenu === 'translate') {
+          onTranslateMenuOpenChangeRef.current?.(false, true);
+        }
+        setOpenMenu(null);
+      }
     };
     const onScrollOrResize = () => {
       if (openMenu !== 'translate') {
