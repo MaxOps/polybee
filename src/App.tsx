@@ -1,4 +1,4 @@
-import { ChevronDown, History, Moon, Sun, Upload } from 'lucide-react';
+import { ChevronDown, History, Moon, MoreHorizontal, Sun, Upload } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ContextMenu, type ContextMenuState } from './components/ContextMenu';
 import { DocumentInspector } from './components/DocumentInspector';
@@ -7,6 +7,7 @@ import { ExportPopover } from './components/ExportPopover';
 import { FootnoteDialog, type FootnoteDialogState } from './components/FootnoteDialog';
 import { FootnoteHoverCard, type HoveredFootnoteState } from './components/FootnoteHoverCard';
 import { ImportPopover } from './components/ImportPopover';
+import { MobileOptionsMenu } from './components/MobileOptionsMenu';
 import { MultiSelectionBar } from './components/MultiSelectionBar';
 import { ReferencesSection } from './components/ReferencesSection';
 import { ScrollSpy } from './components/ScrollSpy';
@@ -379,6 +380,7 @@ export default function App() {
   const [readSubView, setReadSubView] = useState<ReadSubView>('document');
   const [importOpen, setImportOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
+  const [mobileOptionsOpen, setMobileOptionsOpen] = useState(false);
   const [pdfPageSize, setPdfPageSize] = useState<PdfPageSize>('a4');
   const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [htmlPreviewMode, setHtmlPreviewMode] = useState<'full' | 'fragment'>('full');
@@ -2424,6 +2426,7 @@ export default function App() {
   const handleToggleHistory = useCallback(() => {
     setImportOpen(false);
     setExportOpen(false);
+    setMobileOptionsOpen(false);
     setContextMenu(null);
     setHoveredFootnote(null);
     setHistoryOpen((prev) => {
@@ -2549,8 +2552,8 @@ export default function App() {
           isReadMode ? 'bg-white/90' : 'bg-[#F6F6F4]/90'
         }`}
       >
-        <div className="mx-auto flex h-14 max-w-[1380px] items-center justify-between gap-8 px-6">
-          {/* Zone 1: Single text element wordmark */}
+        <div className="mx-auto flex h-14 max-w-[1380px] items-center justify-end gap-4 px-4 sm:justify-between sm:gap-8 sm:px-6">
+          {/* Zone 1: Single text element wordmark (hidden on mobile) */}
           <button
             type="button"
             onClick={() => {
@@ -2558,7 +2561,7 @@ export default function App() {
               setViewMode('read');
               setReadSubView('document');
             }}
-            className="text-[17px] font-bold tracking-[-0.03em] text-zinc-900 whitespace-nowrap shrink-0 dark:text-zinc-100"
+            className="hidden text-[17px] font-bold tracking-[-0.03em] text-zinc-900 whitespace-nowrap shrink-0 dark:text-zinc-100 sm:block"
           >
             polybee
           </button>
@@ -2601,8 +2604,32 @@ export default function App() {
             })}
           </nav>
 
-          {/* Zone 3: Upload/Sample, Theme, and primary Export action */}
-          <div className="flex shrink-0 items-center gap-1.5">
+          {/* Shared hidden file inputs for both desktop and mobile upload menus */}
+          <input
+            ref={mdFileInputRef}
+            type="file"
+            accept=".md,.markdown,text/markdown"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              if (file) void importFile(file, 'markdown');
+            }}
+          />
+          <input
+            ref={htmlFileInputRef}
+            type="file"
+            accept=".html,.htm,text/html"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              if (file) void importFile(file, 'html');
+            }}
+          />
+
+          {/* Zone 3 (Desktop): Upload/Sample, History, Theme, and Export action */}
+          <div className="hidden shrink-0 items-center gap-1.5 sm:flex">
             <div className="relative shrink-0">
               <button
                 type="button"
@@ -2630,29 +2657,6 @@ export default function App() {
                 onLoadSample={handleLoadSample}
                 onUploadMarkdown={() => mdFileInputRef.current?.click()}
                 onUploadHtml={() => htmlFileInputRef.current?.click()}
-              />
-
-              <input
-                ref={mdFileInputRef}
-                type="file"
-                accept=".md,.markdown,text/markdown"
-                className="hidden"
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  e.target.value = '';
-                  if (file) void importFile(file, 'markdown');
-                }}
-              />
-              <input
-                ref={htmlFileInputRef}
-                type="file"
-                accept=".html,.htm,text/html"
-                className="hidden"
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  e.target.value = '';
-                  if (file) void importFile(file, 'html');
-                }}
               />
             </div>
 
@@ -2717,6 +2721,42 @@ export default function App() {
                 onPrintPdf={handlePrintPdf}
               />
             </div>
+          </div>
+
+          {/* Zone 3 (Mobile): Single options button nesting Upload, Version history, and Theme switch */}
+          <div className="relative shrink-0 sm:hidden">
+            <button
+              type="button"
+              data-mobile-options-trigger="true"
+              aria-haspopup="menu"
+              aria-expanded={mobileOptionsOpen}
+              onClick={() => {
+                setImportOpen(false);
+                setExportOpen(false);
+                setMobileOptionsOpen((o) => !o);
+              }}
+              title="Options"
+              aria-label="Options"
+              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-colors ${
+                mobileOptionsOpen
+                  ? 'bg-zinc-200/80 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100'
+                  : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
+              }`}
+            >
+              <MoreHorizontal className="h-4 w-4" />
+            </button>
+
+            <MobileOptionsMenu
+              open={mobileOptionsOpen}
+              isDark={isDark}
+              historyOpen={historyOpen}
+              onClose={() => setMobileOptionsOpen(false)}
+              onLoadSample={handleLoadSample}
+              onUploadMarkdown={() => mdFileInputRef.current?.click()}
+              onUploadHtml={() => htmlFileInputRef.current?.click()}
+              onToggleHistory={handleToggleHistory}
+              onToggleTheme={() => setIsDark((d) => !d)}
+            />
           </div>
         </div>
       </header>
